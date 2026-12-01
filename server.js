@@ -101,6 +101,7 @@ app.post('/api/report', requireAuth, upload.single('file'), async (req, res) => 
     }
     const riderName = (req.body.riderName || req.body.name || 'Rider').trim();
     const bikeName = (req.body.bike || '').trim();
+    // One-shot PDF has no saved session, so a setup object on this body is ignored.
     const pdf = await generateReport(analysis, { riderName, bikeName });
 
     // Spend after the PDF exists so a failed render does not burn a credit.

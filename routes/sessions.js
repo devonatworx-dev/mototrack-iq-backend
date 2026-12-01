@@ -1,6 +1,6 @@
 import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { getSessionsByRider, getSessionById, createSessionData, deleteSession, getEntitlement, consumeSessionCredit, planSessionCharge, getRiderById, dayReportAccess } from '../lib/db.js';
+import { getSessionsByRider, getSessionById, createSessionData, deleteSession, getEntitlement, consumeSessionCredit, planSessionCharge, getRiderById, dayReportAccess, updateSessionSetup, getLastSetup } from '../lib/db.js';
 import { dayReportTooFewPayload, denialPayload, normalizeSessionDay } from '../lib/pricing.js';
 import { backfillTrackMap, hasTrackMap } from '../lib/trackMapBackfill.js';
 import { analyzeCSV } from '../lib/analyzer.js';
@@ -8,6 +8,7 @@ import { generateReport } from '../lib/reportGenerator.js';
 import { buildDayProgress, generateDayReport } from '../lib/dayReport.js';
 import { requireAuth } from '../lib/middleware/auth.js';
 import { signReportUrl } from '../lib/reportLink.js';
+import { normalizeSetup } from '../lib/sessionSetup.js';
 
 const router = express.Router();
 
@@ -25,6 +26,14 @@ router.post('/', requireAuth, (req, res) => {
     let analysis;
     try { analysis = analyzeCSV(rawCsv); }
     catch (e) { return res.status(400).json({ error: `CSV error: ${e.message}` }); }
+    // Setup is optional. Validate it before the credit check and the insert,
+    // same as a bad CSV: a 400 here does not create a row and does not charge.
+    let setup = null;
+    if (Object.prototype.hasOwnProperty.call(req.body, 'setup')) {
+      const normalized = normalizeSetup(req.body.setup);
+      if (!normalized.ok) return res.status(400).json({ error: normalized.error });
+      setup = normalized.setup;
+    }
     // Saving the session spends exactly one credit (flexible, event day, or
     // season day). /api/analyze only gates and does not spend. The PDF for
     // this session is free after this charge.
@@ -42,7 +51,7 @@ router.post('/', requireAuth, (req, res) => {
       const rider = getRiderById(req.riderId);
       if (rider && rider.bikes) bikeVal = String(rider.bikes).split(',')[0].trim() || null;
     }
-    const session = createSessionData({ id: uuidv4(), riderId: req.riderId, name: name || `Session on ${analysis.summary.trackName}`, track: track || analysis.summary.trackName, bike: bikeVal, date: date || sessionDay || null, csvContent: rawCsv, analysisData: analysis });
+    const session = createSessionData({ id: uuidv4(), riderId: req.riderId, name: name || `Session on ${analysis.summary.trackName}`, track: track || analysis.summary.trackName, bike: bikeVal, date: date || sessionDay || null, csvContent: rawCsv, analysisData: analysis, setup });
 
     // Charge after the row exists so a failed insert cannot spend a credit.
     // consumeSessionCredit marks the session paid. A failed charge deletes it.
@@ -78,6 +87,15 @@ router.get('/entitlement', requireAuth, (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: 'Failed' }); }
 });
 
+// GET /api/sessions/last-setup?track=&bike= — this rider's most recent setup.
+// Prefers the same track and bike, then the same bike, then the latest setup
+// on any bike. No credit. Declared before '/:id'.
+router.get('/last-setup', requireAuth, (req, res) => {
+  try {
+    res.json(getLastSetup(req.riderId, { track: req.query.track, bike: req.query.bike }));
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Failed' }); }
+});
+
 // GET /api/sessions/progress?date=YYYY-MM-DD  — day-level grouped data (static path,
 // declared before '/:id' so 'progress' isn't matched as a session id).
 router.get('/progress', requireAuth, (req, res) => {
@@ -108,6 +126,25 @@ router.get('/:id', requireAuth, (req, res) => {
     res.json({ session });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Failed' }); }
 });
+
+// Owner-only setup edit. Does not charge a credit. `setup: null` clears it.
+// Validation runs before the write, so a bad payload leaves the row unchanged.
+function updateOwnSetup(req, res) {
+  try {
+    const session = getSessionById(req.params.id);
+    if (!session) return res.status(404).json({ error: 'Not found' });
+    if (session.riderId !== req.riderId) return res.status(403).json({ error: 'Forbidden' });
+    if (!Object.prototype.hasOwnProperty.call(req.body || {}, 'setup')) {
+      return res.status(400).json({ error: 'setup is required' });
+    }
+    const normalized = normalizeSetup(req.body.setup);
+    if (!normalized.ok) return res.status(400).json({ error: normalized.error });
+    const updated = updateSessionSetup(session.id, normalized.setup);
+    res.json({ session: updated });
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Failed' }); }
+}
+router.put('/:id', requireAuth, updateOwnSetup);
+router.patch('/:id', requireAuth, updateOwnSetup);
 
 // PDF for a session that was paid when it was saved. Regenerating it is free.
 // A session that was never paid (no creditConsumed flag) is charged once here,
@@ -148,7 +185,7 @@ router.post('/:id/report', requireAuth, async (req, res) => {
     }
 
     const { riderName, bikeName } = req.body;
-    const pdf = await generateReport(session.analysisData, { riderName: riderName||'Rider', bikeName: bikeName||session.bike||'' });
+    const pdf = await generateReport(session.analysisData, { riderName: riderName||'Rider', bikeName: bikeName||session.bike||'', setup: session.setup || null });
 
     let ent = getEntitlement(req.riderId);
     let chargedHere = false;
