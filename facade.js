@@ -236,6 +236,25 @@ app.post('/api/report', upload.single('file'), async (req, res) => {
 });
 
 /**
+ * GET /api/sessions/last-setup — proxy before /:id so "last-setup" is not a session id.
+ */
+app.get('/api/sessions/last-setup', async (req, res) => {
+  try {
+    const token = bearerFrom(req);
+    const q = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    const upstream = await prodFetch(`/api/sessions/last-setup${q}`, { token });
+    const text = await upstream.text();
+    res.status(upstream.status);
+    const ct = upstream.headers.get('content-type');
+    if (ct) res.setHeader('Content-Type', ct);
+    res.send(text);
+  } catch (err) {
+    console.error('[facade] last-setup failed:', err);
+    res.status(502).json({ error: 'Upstream unreachable', detail: err.message });
+  }
+});
+
+/**
  * GET /api/sessions/:id — prod session + re-analyzed analysisData.
  */
 app.get('/api/sessions/:id', async (req, res) => {
@@ -359,6 +378,7 @@ app.post('/api/sessions/:id/report', async (req, res) => {
     const pdf = await generateReport(analysis, {
       riderName: (req.body && req.body.riderName) || sess.riderName || 'Rider',
       bikeName: (req.body && req.body.bikeName) || sess.bike || '',
+      setup: sess.setup || null,
     });
 
     res.setHeader('Content-Type', 'application/pdf');
