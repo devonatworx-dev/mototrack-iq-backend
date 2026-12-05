@@ -102,7 +102,7 @@ app.post('/api/report', requireAuth, upload.single('file'), async (req, res) => 
     const riderName = (req.body.riderName || req.body.name || 'Rider').trim();
     const bikeName = (req.body.bike || '').trim();
     // One-shot PDF has no saved session, so a setup object on this body is ignored.
-    const pdf = await generateReport(analysis, { riderName, bikeName });
+    const pdf = await generateReport(analysis, { riderName, bikeName, sessionDate: req.body?.date || null });
 
     // Spend after the PDF exists so a failed render does not burn a credit.
     const after = consumeSessionCredit(req.riderId, { sessionDate: day });
@@ -138,7 +138,7 @@ app.post('/api/report/email', requireAuth, upload.single('file'), async (req, re
       return res.status(422).json({ error: 'No valid laps found in this CSV. Check the file and try again.' });
     }
 
-    const pdfBuffer = await generateReport(analysis, { riderName: riderName || 'Rider', bikeName });
+    const pdfBuffer = await generateReport(analysis, { riderName: riderName || 'Rider', bikeName, sessionDate: req.body?.date || null });
 
     // Spend before the send so a delivered email cannot be repeated for free.
     // Refund the same balance if the email is not actually sent.
