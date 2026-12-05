@@ -185,7 +185,12 @@ router.post('/:id/report', requireAuth, async (req, res) => {
     }
 
     const { riderName, bikeName } = req.body;
-    const pdf = await generateReport(session.analysisData, { riderName: riderName||'Rider', bikeName: bikeName||session.bike||'', setup: session.setup || null });
+    const pdf = await generateReport(session.analysisData, {
+      riderName: riderName || 'Rider',
+      bikeName: bikeName || session.bike || '',
+      setup: session.setup || null,
+      sessionDate: session.date || null,
+    });
 
     let ent = getEntitlement(req.riderId);
     let chargedHere = false;

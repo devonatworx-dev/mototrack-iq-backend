@@ -579,7 +579,7 @@ test('session setup API, last-setup, and PDFs', async (t) => {
       const bareDayText = pdfText(bareDay);
       assert.equal(bareDay.slice(0, 5).toString(), '%PDF-');
       assert.equal(bareDayText.includes('Conditions & setup'), false);
-      assert.match(bareDayText, /AI coaching insights are automatically generated/);
+      assert.match(bareDayText, /Rule-based insights are generated from your historical data/);
       assert.match(bareDayText, /rider-supplied conditions or setup are correlation/);
 
       const withSetup = normalizeSetup({
@@ -591,7 +591,7 @@ test('session setup API, last-setup, and PDFs', async (t) => {
       const setupText = pdfText(setupPdf);
       assert.match(setupText, /Conditions & setup/);
       assert.match(setupText, /SC1/);
-      assert.match(setupText, /AI coaching insights are automatically generated/);
+      assert.match(setupText, /Rule-based insights are generated from your historical data/);
 
       const day = buildDayProgress([
         sessionFixture({ id: 'd1', name: 'First', at: '2026-07-04T10:00:00-04:00', best: 90, setup: { ...withSetup.setup, tires: { front: { hotPsi: 30 } }, conditions: { trackTempC: 28 } } }),
