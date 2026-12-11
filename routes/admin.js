@@ -1,10 +1,12 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
 import { getAllRiders, getRiderById, getRiderByEmail, createRider, updateRider, deleteRider, recordMarketingConsent, createPromoCode, listPromoCodes, getPromoCode, setPromoActive, addReportCredits, getEntitlement, getAllFeedback, getFeedbackById, setFeedbackApproval, setFeedbackFeatured, deleteFeedback, deleteSession, updateSession, getRiderSessionsForAdmin, getRecentSessions, getSessionById } from '../lib/db.js';
 import { signReportUrl } from '../lib/reportLink.js';
 import { requireAdmin } from '../lib/middleware/auth.js';
 import { createBackup, listBackups } from '../lib/backup.js';
+import config from '../lib/config.js';
 
 const router = express.Router();
 
@@ -154,6 +156,37 @@ router.get('/riders/:id/sessions', (req, res) => {
     if (!rider) return res.status(404).json({ error: 'Rider not found' });
     res.json({ sessions: getRiderSessionsForAdmin(rider.id) });
   } catch (err) { console.error('[admin/riders sessions]', err); res.status(500).json({ error: 'Failed' }); }
+});
+
+// Admin: mint a 15-minute read-only rider JWT so the portal can open this
+// rider's dashboard. Same signer, secret, and riderId claim as login.
+// The token is not written to the log.
+router.post('/riders/:id/impersonate', (req, res) => {
+  try {
+    const rider = getRiderById(req.params.id);
+    if (!rider) return res.status(404).json({ error: 'Rider not found' });
+    const token = jwt.sign(
+      { riderId: rider.id, readOnly: true, impersonatedBy: 'admin' },
+      config.jwtSecret,
+      { expiresIn: '15m' }
+    );
+    const decoded = jwt.decode(token);
+    const expiresAt = new Date(decoded.exp * 1000).toISOString();
+    console.info(`[admin/impersonate] rider=${rider.id} at=${new Date().toISOString()}`);
+    res.json({
+      token,
+      expiresAt,
+      rider: {
+        id: rider.id,
+        firstName: rider.firstName,
+        lastName: rider.lastName,
+        email: rider.email,
+      },
+    });
+  } catch (err) {
+    console.error('[admin/impersonate]', err);
+    res.status(500).json({ error: 'Failed' });
+  }
 });
 
 // Admin: mint a short-lived signed link to download any session's report PDF

@@ -127,6 +127,8 @@ router.post('/set-password', (req, res) => {
     }
     let payload;
     try { payload = jwt.verify(setupToken, JWT_SECRET); } catch { return res.status(401).json({ error: 'Setup link expired. Please use the verify link in your email again.' }); }
+    // A view-as token is a rider JWT. It must not be exchanged for a normal session token.
+    if (payload.readOnly === true) return res.status(403).json({ error: 'Read-only admin view' });
     if (payload.purpose !== 'setup') return res.status(401).json({ error: 'Invalid setup token' });
     const rider = getRiderById(payload.riderId);
     if (!rider) return res.status(404).json({ error: 'Account not found' });
